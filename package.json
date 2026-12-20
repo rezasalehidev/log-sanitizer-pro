@@ -1,6 +1,6 @@
 {
   "name": "log-sanitizer-pro",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Zero-dependency Log Sanitizer for Node.js, Pino, and Winston — automatically masks passwords, tokens, JWTs, API keys, emails, URL secrets, and Error headers with customizable rules.",
   "keywords": [
     "log-sanitizer",

@@ -27,10 +27,11 @@ Auto-redact Passwords & Tokens · Mask Emails (`u***@example.com`) · Scrub AWS 
 
 - **Passwords, Secrets & Tokens** — Automatically redacts `password`, `pwd`, `secret`, `clientSecret`, `privateKey`, `token`, `accessToken`, `refreshToken`, `authorization`, `cookie`, `pin`, `cvv`.
 - **Smart Email Masking** — Masks `user@example.com` into `u***@example.com` (works in both object keys and inline log sentences, configurable via `emailMask`).
-- **API Key & JWT Auto-Detection** — Scrubs inline JWTs (`eyJ...`), `Bearer` tokens, AWS (`AKIA...`), OpenAI (`sk-...`), GitHub (`ghp_/github_pat_...`), Stripe (`sk_live_...`), Google (`AIza...`), Slack (`xoxb-...`), and npm (`npm_...`) tokens even inside free-form log strings and URL query params (`?token=...`).
-- **Pino & Winston Ready** — Drop-in `createPinoHooks()`, `createPinoFormatters()`, `createPinoSerializers()`, and `createWinstonSanitizer()` with zero peer dependency bloat.
-- **Custom Rules & Path Control** — Add `partial`, `last4`, HMAC `hash`, or custom `maskFn` transforms, plus `redactPaths`, `denyKeys`, and `allowKeys`.
-- **Immutable, Error-Safe & Circular-Safe** — Never mutates source objects; sanitizes `Error` messages, stacks, `cause`, headers, and circular references safely.
+- **API Key, JWT, PEM & Connection String Detection** — Scrubs inline JWTs (`eyJ...`), `Bearer` and `Basic` auth headers, PEM private keys, database/URL userinfo (`postgres://user:pass@host`), URL query params (`?token=...`), plus AWS, OpenAI, Anthropic, GitHub, GitLab, Stripe, Google, Slack, HuggingFace, SendGrid, and npm tokens.
+- **Compliance Presets (`gdpr`, `pci`, `hipaa`, `strict`)** — Built-in rule packs for PII/IP/phone/SSN masking, Luhn-validated inline payment card scrubbing, and HIPAA PHI fields.
+- **Pino, Winston & Stream Ready** — Drop-in `createPinoHooks()`, `createPinoFormatters()`, `createPinoSerializers()`, `createWinstonSanitizer()`, and `createSanitizeStream()` for constant-memory NDJSON/text log streams.
+- **Glob Paths, Custom Rules & Audit Hook** — Wildcard `redactPaths` / `allowPaths` (`*`, `[*]`, `**`), `partial`, `last4`, HMAC `hash`, custom `maskFn` + `validate`, and real-time `onRedact` telemetry hooks.
+- **Immutable, Error-Safe & Rich Object Safe** — Never mutates source objects; safely sanitizes `Error` (message, stack, `cause`), `URL`, `URLSearchParams`, Fetch `Headers`, `Set`, `Map`, `RegExp`, TypedArrays, and circular references.
 
 ---
 
@@ -94,15 +95,21 @@ export const logger = winston.createLogger({
 
 ---
 
-## Custom Rules Example
+## Custom Rules, Presets & Glob Paths Example
 
 ```typescript
 import { createSanitizer } from 'log-sanitizer-pro';
 
 const sanitizer = createSanitizer({
-  allowKeys: ['tokenType'],          // Keep non-sensitive metadata
-  redactPaths: ['user.ssn'],         // Redact exact nested dot paths
-  hashSecret: process.env.LOG_SALT,  // Pseudonymize consistently across logs
+  presets: ['gdpr', 'pci'],                  // Enable IP, phone, SSN, and Luhn-checked card masking
+  allowKeys: ['tokenType'],                  // Keep non-sensitive metadata
+  allowPaths: ['audit.actor.email'],         // Exempt specific nested paths
+  redactPaths: ['users[*].ssn', '**.secret'], // Wildcard & recursive dot-path redaction
+  hashSecret: process.env.LOG_SALT,          // Pseudonymize consistently across logs
+  onRedact: (event) => {
+    // Emit safe metrics without leaking raw values
+    console.debug(`[audit] ${event.ruleName} at ${event.path}`);
+  },
   rules: [
     { name: 'national-id', keyPatterns: ['nationalId'], mode: 'partial' },
     { name: 'audit-user', keyPatterns: ['customerId'], mode: 'hash' },
@@ -118,11 +125,29 @@ const sanitizer = createSanitizer({
 
 ---
 
+## Streaming Logs (`createSanitizeStream`)
+
+```typescript
+import fs from 'node:fs';
+import { createSanitizeStream } from 'log-sanitizer-pro';
+
+const stream = createSanitizeStream({ presets: ['strict'], mode: 'auto' });
+
+fs.createReadStream('production.ndjson')
+  .pipe(stream)
+  .pipe(fs.createWriteStream('clean.ndjson'))
+  .on('finish', () => {
+    console.log(stream.getStats());
+  });
+```
+
+---
+
 ## CLI Usage (Scrub `.log` / NDJSON Files or Stdin)
 
 ```bash
-npx log-sanitizer-pro app.log > clean.log
-cat production.ndjson | npx log-sanitizer-pro --no-email-mask
+npx log-sanitizer-pro app.log --preset gdpr,pci --redact-path "users.*.ssn" -o clean.log
+cat production.ndjson | npx log-sanitizer-pro --no-email-mask --stats
 ```
 
 ---

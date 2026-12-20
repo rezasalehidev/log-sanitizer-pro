@@ -44,6 +44,47 @@ export function maskSha256(value: string, secret?: string): string {
   return `[REDACTED:${digest}]`;
 }
 
+/**
+ * Validates a payment card PAN using the Luhn (mod-10) algorithm.
+ */
+export function isValidLuhn(value: string): boolean {
+  const digits = value.replace(/\D/g, '');
+  if (digits.length < 13 || digits.length > 19 || /^0+$/.test(digits)) {
+    return false;
+  }
+  let sum = 0;
+  let doubleDigit = false;
+  for (let i = digits.length - 1; i >= 0; i -= 1) {
+    let digit = digits.charCodeAt(i) - 48;
+    if (digit < 0 || digit > 9) return false;
+    if (doubleDigit) {
+      digit *= 2;
+      if (digit > 9) digit -= 9;
+    }
+    sum += digit;
+    doubleDigit = !doubleDigit;
+  }
+  return sum % 10 === 0;
+}
+
+/**
+ * Masks the host portion of an IPv4 or IPv6 address while preserving network prefix for debugging.
+ */
+export function maskIpAddress(value: string): string {
+  const trimmed = value.trim();
+  const ipv4Parts = trimmed.split('.');
+  if (ipv4Parts.length === 4 && ipv4Parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255)) {
+    return `${ipv4Parts[0]}.${ipv4Parts[1]}.${ipv4Parts[2]}.***`;
+  }
+  if (trimmed.includes(':')) {
+    const groups = trimmed.split(':');
+    if (groups.length >= 3) {
+      return `${groups[0]}:${groups[1]}:****`;
+    }
+  }
+  return DEFAULT_REDACTED_TEXT;
+}
+
 export function applyRuleMask(
   rawValue: string,
   rule: SanitizerRule,
